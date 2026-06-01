@@ -8,8 +8,10 @@
 # Disabling Liquid for `skills/**` removes that entire failure mode: skill
 # markdown is treated as inert content, theme/layout still render via Liquid
 # at the layout level.
+# Testing
 defaults:
   - scope:
       path: "skills"
     values:
       render_with_liquid: false
+
