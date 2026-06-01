@@ -44,6 +44,8 @@ The suite must include all applicable test types:
 
 Flag test types that are present but thin (only 1 TC where 3+ are warranted for high-risk areas).
 
+**Negative test type — category mapping:** When checking for "Negative" coverage, look for TCs with category `Validation` (invalid input, boundary violations, business-rule rejection) **or** `Error handling` (system errors, timeouts, permission denied). Both map to the Negative test type. Do not flag "Negative missing" if either of these categories is present with sufficient coverage.
+
 ---
 
 ## Risk-Based Prioritization
@@ -232,7 +234,9 @@ Flag:
 
 ## Output Format (Markdown Review)
 
-When reviewing without generating Excel, or when asked for a structured review report, use this structure:
+**When to use this format:** Only when the user explicitly requests a text summary, quick overview, or inline findings. In all other cases, the Excel file is the only output — do not produce chat text. When both are needed, produce the Markdown summary first, then still generate and save the Excel file.
+
+When producing a text summary, use this structure:
 
 ```markdown
 # Test Case Review

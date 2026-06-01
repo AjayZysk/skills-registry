@@ -1,0 +1,99 @@
+{
+  "skill_name": "test-case-reviewer",
+  "version": "1.1.0",
+  "description": "Evaluation set for the test-case-reviewer skill. Each eval provides a realistic user scenario to verify the skill produces correct Excel output.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "structural-review-no-spec",
+      "prompt": "Hi, I need you to review these test cases for our login module. No spec file — just check the quality and format. Here are the test cases:\n\n| Test Case ID | Module Name | Feature Name | Test Case Category | Test Case Summary | Pre-conditions | Test Steps | Test Data (if applicable) | Expected Result | Severity | Automation Readiness |\n|---|---|---|---|---|---|---|---|---|---|---|\n| TC_001 | Auth | Login | Functional | Verify login works | User exists | 1. Open login page 2. Enter credentials 3. Click login | valid credentials | Login works correctly | High | Automatable |\n| TC_002 | Auth | Login | Functional | Verify login with wrong password | User exists | 1. Enter wrong password 2. Click login | wrong password | Error shows | High | Automatable |\n| TC_003 | Auth | Login | Functional | Verify login with empty email | None | 1. Leave email blank 2. Click login | | Error shows | Medium | Automatable |",
+      "expected_output": "Excel file with 4 sheets. Sheet 1 should show blockers for vague Expected Results ('Login works correctly', 'Error shows') and vague Test Data ('valid credentials', 'wrong password'). Sheet 2 should have corrected, specific expected results. Sheet 4 should mark TC_001 and TC_002 as Rejected or Needs Fix. SPEC_PROVIDED should be False — Sheet 3 should be absent.",
+      "assertions": [
+        {
+          "name": "excel-file-generated",
+          "description": "An .xlsx file is produced in a Testcases/ subfolder",
+          "check": "Output message contains 'Excel file saved' and references an .xlsx file"
+        },
+        {
+          "name": "no-hardcoded-path-in-output",
+          "description": "The output path should not contain 'Rachayya' or 'CPN_Path'",
+          "check": "Output message does not contain 'Rachayya' or 'CPN_Path'"
+        },
+        {
+          "name": "structural-review-label",
+          "description": "When no spec is provided, review is labeled as structural-only",
+          "check": "Script sets SPEC_PROVIDED = False — Sheet 3 is not generated"
+        },
+        {
+          "name": "vague-expected-result-flagged",
+          "description": "Vague language in Expected Result is flagged as Blocker",
+          "check": "At least one Blocker row in evaluations targets Expected Result criterion"
+        },
+        {
+          "name": "counts-auto-computed",
+          "description": "blocker_count and minor_count are not hardcoded to 0",
+          "check": "Script does not contain 'blocker_count = 0' or 'minor_count = 0' as standalone assignments"
+        }
+      ],
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "spec-traceability-review",
+      "prompt": "Can you review these test cases against the requirements below? I want to see the spec coverage matrix.\n\nRequirements (from requirements.md):\n1. AC-001: User can log in with valid email and password.\n2. AC-002: System shows error message for wrong password after 3 attempts.\n3. AC-003: System locks account after 5 consecutive failed login attempts.\n4. AC-004: User can reset password via email link.\n\nTest Cases:\n| Test Case ID | Module Name | Feature Name | Test Case Category | Test Case Summary | Pre-conditions | Test Steps | Test Data (if applicable) | Expected Result | Severity | Automation Readiness |\n|---|---|---|---|---|---|---|---|---|---|---|\n| TC_AUTH_001 | Authentication | User Login | Functional | Verify user can log in with valid credentials | 1. User account exists with email test@example.com. 2. User is on the Login page. | 1. Enter Email: test@example.com. 2. Enter Password: Secure@123. 3. Click the Login button. | Email: test@example.com \\| Password: Secure@123 | User is redirected to /dashboard page. The page title displays 'Dashboard'. | High | Automatable |\n| TC_AUTH_002 | Authentication | User Login | Validation | Verify error message appears after wrong password | 1. User account exists. 2. User is on the Login page. | 1. Enter Email: test@example.com. 2. Enter Password: Wrong@123. 3. Click Login. 4. Repeat 3 times. | Email: test@example.com \\| Wrong Password: Wrong@123 | Error message 'Invalid credentials. 2 attempts remaining.' is displayed below the form. | High | Automatable |",
+      "expected_output": "Excel file with all 4 sheets including Sheet 3 (Spec Coverage Matrix). AC-003 (account lockout) and AC-004 (password reset) should appear as 'Not Covered' in Sheet 3. Sheet 1 verdict should be 'Needs rework' due to missing coverage for 2 high-risk requirements.",
+      "assertions": [
+        {
+          "name": "sheet3-generated-when-spec-provided",
+          "description": "Sheet 3 is generated when spec requirements are provided",
+          "check": "Script sets SPEC_PROVIDED = True and spec_coverage list is populated"
+        },
+        {
+          "name": "not-covered-requirements-flagged",
+          "description": "AC-003 and AC-004 appear as Not Covered",
+          "check": "spec_coverage contains at least 2 entries with CoverageStatus = 'Not Covered'"
+        },
+        {
+          "name": "module-code-derived-correctly",
+          "description": "Module code is derived as AUTH from TC IDs, not hardcoded as PM",
+          "check": "module_code is set to 'AUTH' or derived from TC IDs — not hardcoded as 'PM'"
+        },
+        {
+          "name": "sheet4-always-present",
+          "description": "Sheet 4 TC Review Status is always generated",
+          "check": "Script creates ws4 and populates it for all test cases"
+        }
+      ],
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "automation-readiness-misclassification",
+      "prompt": "Please review these test cases. I think some of the automation readiness ratings might be wrong.\n\n| Test Case ID | Module Name | Feature Name | Test Case Category | Test Case Summary | Pre-conditions | Test Steps | Test Data (if applicable) | Expected Result | Severity | Automation Readiness |\n|---|---|---|---|---|---|---|---|---|---|---|\n| TC_PAY_001 | Payments | Process Payment | Functional | Verify payment completes with OTP verification | 1. User has an active account. 2. User has added a payment method. | 1. Add item to cart. 2. Click Checkout. 3. Enter OTP received on mobile. 4. Click Confirm. | OTP: (received on phone during test) | Payment confirmation screen shows order number. | Critical | Automatable |\n| TC_PAY_002 | Payments | Process Payment | Functional | Verify payment with valid card | 1. User has an account. | 1. Enter card number: 4111111111111111. 2. Enter expiry: 12/27. 3. Enter CVV: 123. 4. Click Pay. | Card: 4111111111111111, Expiry: 12/27, CVV: 123 | 'Payment successful' message appears. Order ID is generated and displayed. | High | Automatable |\n| TC_PAY_003 | Payments | Process Payment | UI/UX | Verify the payment form looks correct on mobile screen | None | 1. Open payment page on a mobile device. 2. Check that all fields are visible and properly aligned. | None | Payment form displays correctly with all fields visible. | Low | Automatable |",
+      "expected_output": "TC_PAY_001 should be flagged as a Blocker because OTP dependency makes it fail Low-flaky and Repeatable (2+ conditions) — must be reclassified to Not Automatable. TC_PAY_003 should be flagged as Blocker because visual layout check fails Clearly assertable — must be Not Automatable. TC_PAY_002 should remain Automatable. Sheet 4 Readiness for TC_PAY_001 and TC_PAY_003 must show Manual-only.",
+      "assertions": [
+        {
+          "name": "otp-tc-flagged-as-blocker",
+          "description": "TC with OTP dependency flagged as Automation Readiness Blocker",
+          "check": "evaluations contains a Blocker row for TC_PAY_001 with Criterion = 'Automation Readiness'"
+        },
+        {
+          "name": "visual-check-tc-flagged",
+          "description": "UI visual check TC flagged as Automation Readiness Blocker",
+          "check": "evaluations contains a Blocker row for TC_PAY_003 with Criterion = 'Automation Readiness'"
+        },
+        {
+          "name": "readiness-overridden-to-manual",
+          "description": "Sheet 4 Readiness for flagged TCs shows Manual-only",
+          "check": "ar_blocker4 override logic forces readiness4 to 'Manual-only' for TC_PAY_001 and TC_PAY_003"
+        },
+        {
+          "name": "valid-tc-not-flagged",
+          "description": "TC_PAY_002 with valid card data is not flagged for automation readiness",
+          "check": "No Automation Readiness Blocker row in evaluations for TC_PAY_002"
+        }
+      ],
+      "files": []
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 ---
 name: test-case-reviewer
-description: This skill should be used when the user asks to "review test cases", "review existing test cases against feature specs", "check test case quality", "validate test case coverage", "review test cases against requirements", "check for missing test scenarios", "review test case format", "verify test case completeness", "check automation readiness", or needs quality review, coverage analysis, spec traceability, or format validation of any test case suite. Supports reviewing against one or more feature specification or requirement files.
-version: 1.0.0
+description: This skill should be used when the user asks to "review test cases", "review existing test cases against feature specs", "check test case quality", "validate test case coverage", "review test cases against requirements", "check for missing test scenarios", "review test case format", "verify test case completeness", "check automation readiness", "assess test suite readiness", or needs quality review, coverage analysis, spec traceability, or format validation of any test case suite. Also activate when the user provides a test case file (.xlsx, .csv) or inline table and asks for review, feedback, or fixes. Supports reviewing against one or more feature specification or requirement files.
+version: 1.1.0
 author: Rachayya Choukimath
 email: rachayya.choukimath@zysk.tech
 category: qa-testing
@@ -22,13 +22,10 @@ tested_with: claude-sonnet-4-6
 
 ## When to use
 
-- Activate when: the user asks to "review test cases", "check test case quality", or "validate test case coverage"
-- Activate when: the user asks to "review test cases against requirements" or "check for missing test scenarios"
-- Activate when: the user asks to "review test case format", "verify test case completeness", or "check automation readiness"
-- Activate when: the user provides a test case file (`.xlsx`, `.csv`, or inline table) and requests a review
-- Activate when: the user needs quality review, coverage analysis, spec traceability, or format validation of any test case suite
-- Do NOT activate when: the user only wants to generate new test cases without reviewing existing ones
-- Do NOT activate when: the user is asking general QA methodology questions without providing test cases to review
+- Activate when the user provides a test case file (`.xlsx`, `.csv`, or inline table) and asks for review, feedback, quality check, or fixes
+- Activate when the user asks to review test cases with or without a spec/requirements file
+- Do NOT activate when the user only wants to generate new test cases without reviewing existing ones
+- Do NOT activate when the user is asking general QA methodology questions without providing test cases to review
 
 ## Purpose
 
@@ -38,10 +35,10 @@ When the user provides test cases for structured review, produce one Excel file 
 
 - **Sheet 1 — Review Feedback:** 10-row summary block + 7-column evaluation table (Blocker and Minor fails only — no pass rows) + auto-computed verdict.
 - **Sheet 2 — Fixed Test Cases:** all corrected test cases in the standard 11-column format.
-- **Sheet 3 — Spec Coverage Matrix:** spec requirements mapped to coverage status, linked TC IDs, and gap notes. Generated only when one or more feature/requirement files are provided.
+- **Sheet 3 — Spec Coverage Matrix:** spec requirements mapped to coverage status, linked TC IDs, and gap notes. Generated **only** when one or more feature/requirement files are provided.
 - **Sheet 4 — TC Review Status:** per-TC quality gate results (Execution Ready, Client Deliverable, Production Ready), Review Status, Readiness, Reviewer Comments, Required Corrections, and Defects. Always generated — one row per TC.
 
-End-to-end automated. No terminal output of findings. No prompts to the user. No environment checks. The Excel file is the only output.
+End-to-end automated. No prompts to the user. No environment checks. The Excel file is the primary output. Text summaries in chat are produced **only when the user explicitly requests one.**
 
 ---
 
@@ -51,8 +48,12 @@ End-to-end automated. No terminal output of findings. No prompts to the user. No
 
 | Input | Format | Used for |
 |---|---|---|
-| Feature / requirement file(s) | `.feature` (Gherkin), `.md` (spec), `.txt` (numbered AC list), user story doc — one or more files accepted | Spec requirement list — source of truth for traceability. When multiple files are provided, merge all into one numbered requirement list and tag each with its source file name. |
+| Feature / requirement file(s) | `.feature` (Gherkin), `.md` (spec), `.txt` (numbered AC list), `.docx` (Word — extract text), `.pdf` (PDF — extract text, first 20 pages max), user story doc — one or more files accepted | Spec requirement list — source of truth for traceability. When multiple files are provided, merge all into one numbered requirement list and tag each with its source file name. |
 | Test cases file | `.xlsx`, `.csv`, inline table | Test cases to review |
+
+**For `.docx` and `.pdf` spec files:** Extract requirement text by reading the file. Look for numbered lists, acceptance criteria bullets, Gherkin scenarios, or any structured requirement format. If extraction produces garbled or unreadable text, ask the user to provide the content in `.md` or `.txt` format instead.
+
+**Column name normalization:** Real client files often use different column names. Run `read_input.py` (see `references/input-reader.md`) on `.xlsx` and `.csv` files to normalize column names to the standard 11-column format before reviewing. Common mappings: `"Summary"` → `"Test Case Summary"`, `"Priority"` → `"Severity"`, `"Steps"` → `"Test Steps"`, `"Automated"` → `"Automation Readiness"`.
 
 ### Supporting inputs (optional):
 
@@ -62,18 +63,34 @@ If no spec file is provided, skip Steps 0, 3, 3b, and Sheet 3. Label the review 
 
 ---
 
+## Handling Large Files and Edge Cases
+
+**Files with more than 80 test cases:**
+1. Split into batches of 40–60 TCs.
+2. Run the full review sequence on each batch independently.
+3. Merge evaluations, fixed test cases, and spec coverage into one combined output.
+4. Assign unique sequential Check # codes across all batches — B1, B2… continue across batches; do not restart at B1 per batch.
+5. Produce one Excel file covering all batches.
+
+**Empty input file (0 data rows):** Set `N = 0`. Output a report with all counts at 0 and Verdict cell value: `"No test cases found in input file."` Do not fail or prompt.
+
+**Input file with unrecognized columns:** Use the column normalization mapping in `references/input-reader.md`. Unknown columns that cannot be mapped are logged in Reviewer Comments for each affected TC and skipped — do not fail.
+
+---
+
 ## Steps
 
 Execute all steps in order without pausing or prompting the user.
 
+0. **Read the input file** — if the test case input is `.xlsx` or `.csv`, write and execute `read_input.py` (see `references/input-reader.md`) using the Bash tool to read, normalize column names, and extract all test case data. Use the structured output as the source for all subsequent steps. Skip for inline tables.
 1. **Parse spec files** (if provided) — extract all requirement units, merge into one list, tag each with source file name, assign Spec IDs, classify as High / Medium / Low business risk.
-2. **Read** all test cases from the provided file.
+2. **Read** all test cases from the extracted data.
 3. **Map spec-to-TC and TC-to-spec** — assign Covered / Partially Covered / Not Covered to each spec requirement. Flag orphan TCs. Compute coverage %.
-4. **Review** every TC against all 12 criteria. Run all audit steps (Steps 5–11 in the Review Sequence below). Identify Blocker and Minor failures only.
+4. **Review** every TC against all 12 criteria. Run all audit steps (Review Sequence Steps 5–11 below). Identify Blocker and Minor failures only.
 5. **Build evaluations** — assign B1/B2… (blocker fail), M1/M2… (minor fail) only. No pass rows.
 6. **Apply all fixes** — produce corrected 11-column test case tuples. Compute per-TC quality gate results, Review Status, Readiness, Reviewer Comments, Required Corrections, and Defects for Sheet 4.
-7. **Write `gen_tc_review.py`** using the Write tool — fully populated, no placeholders. All four sheets included. See `references/python-template.md` for the complete script template.
-8. **Execute** using the Bash tool: `py "C:/Users/Rachayya/CPN_Path/gen_tc_review.py"`
+7. **Write `gen_tc_review.py`** using the Write tool — write the file to the **current working directory**. Fully populated, no placeholders. All four sheets included. See `references/python-template.md` for the complete script template.
+8. **Execute** using the Bash tool: `py gen_tc_review.py`
 9. **Output** the filename only. Nothing else.
 
 See **Review Sequence** below for the detailed step-by-step review instructions.
@@ -105,20 +122,22 @@ Review each TC against all 12 criteria in the Controlled Criterion List (see `re
 **Step 5 — Test type coverage audit and depth check**
 Verify the suite covers all required test types. Missing types: Blocker if Functional, Negative, or E2E is absent for a non-trivial feature; Minor if Smoke, Sanity, Integration, System, Boundary/Edge, Security, UI/UX, State/Workflow, or NFR is absent. Also verify depth — a high-risk area covered by only 1 TC where 3+ are warranted is a risk signal.
 
-| Test Type | What to look for |
-|---|---|
-| Functional | Happy-path TCs validating core feature behavior end-to-end |
-| Negative | TCs submitting invalid input, breaching rules, or triggering rejection/error |
-| Boundary / Edge case | TCs at value limits (min, max, min-1, max+1), empty, null, zero, overflow |
-| Smoke | Lightweight TC verifying the feature works at a basic level |
-| Sanity | TCs verifying no regression in closely related existing features |
-| Integration | TCs validating cross-system data flow, API-to-UI sync, or third-party calls |
-| E2E (End-to-End) | At least one TC tracing the full user journey from entry to final observable state |
-| System | TCs verifying complete system response including all components (DB, API, UI) |
-| Security | TCs for auth, permission, token, and data-exposure scenarios |
-| UI/UX | TCs for labels, layout, error messages, empty states, navigation |
-| State / Workflow | TCs verifying state transitions, data persistence, multi-step progression |
-| NFR | TCs for performance, concurrency, atomicity, reliability |
+When checking for "Negative" test type coverage, look for TCs with category `Validation` (invalid input, boundary violations, business-rule rejection) **or** `Error handling` (system failures, timeouts, permission denied). Both map to the Negative test type.
+
+| Test Type | Category mapping | What to look for |
+|---|---|---|
+| Functional | Functional | Happy-path TCs validating core feature behavior end-to-end |
+| Negative | Validation, Error handling | TCs submitting invalid input, breaching rules, or triggering rejection/error |
+| Boundary / Edge case | Validation | TCs at value limits (min, max, min-1, max+1), empty, null, zero, overflow |
+| Smoke | Regression / Smoke | Lightweight TC verifying the feature works at a basic level |
+| Sanity | Regression / Smoke | TCs verifying no regression in closely related existing features |
+| Integration | Integration | TCs validating cross-system data flow, API-to-UI sync, or third-party calls |
+| E2E (End-to-End) | Functional, State / workflow | At least one TC tracing the full user journey from entry to final observable state |
+| System | Functional, Integration | TCs verifying complete system response including all components (DB, API, UI) |
+| Security | NFR, Validation | TCs for auth, permission, token, and data-exposure scenarios |
+| UI/UX | UI/UX | TCs for labels, layout, error messages, empty states, navigation |
+| State / Workflow | State / workflow | TCs verifying state transitions, data persistence, multi-step progression |
+| NFR | NFR | TCs for performance, concurrency, atomicity, reliability |
 
 **Step 6 — Risk-based prioritization audit**
 For each spec requirement, use the business risk classification from Step 0. High risk: must have Functional + Validation + Error Handling + State/Workflow TCs — flag if fewer than 3 TCs covering different categories. Medium risk: must have Functional + Validation TCs minimum. Low risk: Functional TC minimum.
@@ -175,49 +194,23 @@ Assign B/M codes per TC per criterion for all failures only. Do not generate pas
 
 ---
 
-## Automated Execution Flow
-
-Execute all steps in sequence. Do NOT pause, prompt, or ask the user anything between steps. Do NOT check Python version, openpyxl installation, or any package. Do NOT output findings as terminal text.
-
-1. **Parse all spec files** (if provided) — extract all requirement units, merge into one list, tag each with source file name, assign Spec IDs, classify as High / Medium / Low business risk.
-2. **Read** all test cases from the provided file.
-3. **Map spec-to-TC and TC-to-spec** — assign Covered / Partially Covered / Not Covered to each spec requirement. Flag orphan TCs. Compute coverage %.
-4. **Review** every TC against all 12 criteria. Run all audit steps (Steps 5–11). Identify Blocker and Minor failures only.
-5. **Build evaluations** — assign B1/B2… (blocker fail), M1/M2… (minor fail) only. No pass rows.
-6. **Apply all fixes** — produce corrected 11-column test case tuples. Compute per-TC quality gate results, Review Status, Readiness, Reviewer Comments, Required Corrections, and Defects for Sheet 4.
-7. **Write `gen_tc_review.py`** using the Write tool — fully populated, no placeholders. All four sheets included. See `references/python-template.md` for the complete script template.
-8. **Execute** using the Bash tool: `py "C:/Users/Rachayya/CPN_Path/gen_tc_review.py"`
-9. **Output** the filename only. Nothing else.
-
----
-
 ## Required Quality Checklist
 
 Verify before writing the Python script:
 
-- All 11 required columns are present in each tuple, in the exact required order.
-- No extra columns added. No position left as an empty string — use `N/A`.
-- Module Name is a broad product, domain, system, or pipeline area.
-- Feature Name is a flow, story, or workstream inside the module — not a capability name.
-- Test Case Category uses the controlled taxonomy (8 values only — see `references/taxonomy.md`).
-- Each test case validates one primary behavior.
-- Test steps are numbered and written as separate lines using `\n` inside the Python string literal.
-- No literal `\\n` text appears as visible content in any cell. No HTML tags in any value.
-- Expected Result is specific and verifiable — no vague language.
-- Severity is one of: Critical, High, Medium, Low.
-- Automation Readiness is one of: Automatable, Partially Automatable, Not Automatable. Assessed using the 6-condition rule: Stable, Repeatable, High-value, Low-flaky, Clearly assertable, Maintainable. A TC failing 2 or more conditions must be classified `Not Automatable`.
-- Test Case IDs are sequential and unique. Duplicate or near-duplicate tests are consolidated.
-- All required test types are verified for coverage.
-- Spec traceability verified — every TC maps to a spec requirement, every spec requirement maps to at least one TC (when spec file is provided).
-- Multiple spec files merged into one requirement list with source file tag.
-- **Evaluation table contains only Blocker and Minor fail rows — no pass rows.**
-- Every TC has quality gate values: Execution Ready (Yes/No), Client Deliverable (Yes/No), Production Ready (Yes/No).
-- Review Status assigned per TC: Rejected / Needs Fix / Approved.
-- Reviewer Comments, Required Corrections, and Defects populated per TC — "No issues found" or "None" when no issues.
-- **Sheet 3 generated only when a spec file is provided — `SPEC_PROVIDED = True/False` set correctly.**
-- **Sheet 4 always generated — one row per TC.**
-- Excel file saved to `Testcases/` subfolder of `os.getcwd()` — no hardcoded path.
-- `py` used as the executable — no fallbacks.
+- All 11 required columns are present in each `test_cases` tuple, in the exact required order.
+- No tuple position left as an empty string — use `N/A`.
+- Test Case Category uses only the 8 controlled values (see `references/taxonomy.md`).
+- Test steps are numbered and written as separate lines using `\n` inside the Python string literal. No literal `\\n` appears as visible content in any cell.
+- Expected Result is specific and verifiable — no vague language ("works correctly", "successfully").
+- Automation Readiness evaluated using the 6-condition rule — a TC failing 2 or more conditions must be `Not Automatable`.
+- **`SPEC_PROVIDED`** is `False` by default — only set to `True` when spec files were actually provided in this session.
+- **`blocker_count` and `minor_count` are auto-computed from the `evaluations` list** — not manually set.
+- **`module_code` is auto-derived from TC IDs** — not hardcoded.
+- Evaluation table contains only Blocker and Minor fail rows — no pass rows.
+- Sheet 3 generated only when `SPEC_PROVIDED = True`. Sheet 4 always generated.
+- `gen_tc_review.py` written to the current working directory — no hardcoded path.
+- `py gen_tc_review.py` used as the execute command — no hardcoded paths.
 
 ---
 
@@ -225,7 +218,7 @@ Verify before writing the Python script:
 
 - **Format:** Excel file (`.xlsx`) with four sheets
 - **Location:** `Testcases/` subfolder of `os.getcwd()` — created automatically
-- **File name:** `ReviewAndFixed_<ModuleCode>_<YYYYMMDD_HHMMSS>.xlsx`
+- **File name:** `ReviewAndFixed_<ModuleCode>_<YYYYMMDD_HHMMSS>.xlsx` — module code auto-derived from TC IDs
 - **Example:** `ReviewAndFixed_AUTH_20240815_143022.xlsx`
 
 Final response contains only:
@@ -240,11 +233,12 @@ Excel file saved: ReviewAndFixed_<ModuleCode>_<YYYYMMDD_HHMMSS>.xlsx
 
 **File name:** `ReviewAndFixed_<ModuleCode>_<YYYYMMDD_HHMMSS>.xlsx`
 **Save location:** `Testcases/` subfolder of `os.getcwd()` — created with `os.makedirs(out_dir, exist_ok=True)`.
-**Executable:** `py` only — never `python`, `python3`, or a full path.
+**Script location:** Current working directory — written with the Write tool, executed as `py gen_tc_review.py`.
+**Executable:** `py` only — never `python`, `python3`, or a hardcoded path.
 **openpyxl 3.1.5 is pre-installed** — never add install checks, version checks, or pip commands.
 **Method:** Write tool then Bash tool — no heredoc.
 
-See `references/python-template.md` for the full script template with all sheet structures, style objects, variable definitions, tuple formats, and the auto-verdict computation block.
+See `references/python-template.md` for the full script template with all sheet structures, style objects, auto-computed variables, tuple formats, and the auto-verdict computation block.
 
 | Setting | Value |
 |---|---|
@@ -258,7 +252,8 @@ See `references/python-template.md` for the full script template with all sheet 
 
 | File | Contents |
 |---|---|
-| `references/python-template.md` | Complete `gen_tc_review.py` script template — all 4 sheets, shared styles, variable reference, tuple formats, auto-verdict block |
+| `references/python-template.md` | Complete `gen_tc_review.py` script template — all 4 sheets, shared styles, auto-computed variables, tuple formats, auto-verdict block, error handling |
+| `references/input-reader.md` | `read_input.py` script — reads `.xlsx` and `.csv` files, normalizes column names, outputs structured test case data; handles large files and missing columns |
 | `references/sheet-specifications.md` | Sheet 1–4 column definitions, Controlled Criterion List (12 criteria), row color coding, styling rules |
 | `references/quality-gates.md` | Review Quality Gates (3 gates), Automation Separation (3 tiers + terminology mapping), Verdict Rules, Review Tone |
 | `references/taxonomy.md` | Controlled Categories (8 values + mapping table), Taxonomy Rules (Module/Feature/Category), Severity table, TC ID Rules, Format Rules |
@@ -271,9 +266,10 @@ See `references/python-template.md` for the full script template with all sheet 
 Write large outputs to files. Keep the final response minimal.
 
 1. Do not print generated test cases in chat.
-2. Do not print review findings in chat unless explicitly requested.
+2. Do not print review findings in chat **unless the user explicitly asks** for a text summary or quick overview.
 3. Do not print the full Python script in chat.
-4. Final response must be only:
+4. When the user explicitly requests a text summary, use the Markdown review format defined in `references/review-standards.md` — then still produce the Excel file as the primary deliverable.
+5. Final response (Excel mode) must be only:
 
 ```
 Excel file saved: ReviewAndFixed_<ModuleCode>_<YYYYMMDD_HHMMSS>.xlsx
@@ -286,23 +282,28 @@ Excel file saved: ReviewAndFixed_<ModuleCode>_<YYYYMMDD_HHMMSS>.xlsx
 - If no spec file is provided, Sheet 3 is skipped and the review is labeled "Structural Review Only — No Spec Traceability."
 - Multiple spec files are merged into one requirement list; each requirement is tagged with its source file name.
 - Automation must be selective and value-driven — not coverage-driven. A TC failing 2 or more of the 6 automation candidacy conditions must be classified `Not Automatable`.
+- If the input file has 0 data rows, produce a report with all counts at 0 and note "No test cases found in input file" in the Verdict cell.
+- `.docx` and `.pdf` spec files are supported — extract requirement text directly. If text is unreadable, ask for `.md` or `.txt` instead.
 
 ## Never Do
 
 - Output test case data or review findings in chat as a table or TSV block (unless the user explicitly requests it).
 - Use a bash heredoc (`py << 'PYEOF'`) — unreliable on this machine for large scripts.
-- Hardcode a save path or ask the user for one.
-- Use `python`, `python3`, or a full path — always use `py`.
+- Hardcode a path for `gen_tc_review.py` — always write it to `os.getcwd()` and execute as `py gen_tc_review.py`.
+- Hardcode `module_code` — it must be auto-derived from the TC IDs or Module Name in the test cases.
+- Use `python`, `python3`, or a full path as the executable — always use `py`.
 - Run an openpyxl install check — it is already installed (v3.1.5).
-- Leave any tuple positions as placeholders or empty strings.
-- Generate Sheet 3 when no spec file was provided — set `SPEC_PROVIDED = False`.
-- Leave `SPEC_PROVIDED = True` when no spec file was provided in this session.
+- Leave any tuple positions as placeholders or empty strings — use `N/A`.
+- Set `SPEC_PROVIDED = True` when no spec file was provided — default is `False`.
+- Generate Sheet 3 when no spec file was provided.
 - Write pass rows in the evaluation table — fails only.
 - Add a "Status" or "Pass/Fail" column in the evaluation table — the table is fails-only.
 - Omit Sheet 4 — it is always required regardless of whether a spec file is provided.
 - Leave Reviewer Comments, Required Corrections, or Defects cells blank — use "No issues found" or "None".
-- Hardcode `verdict_value` — the auto-computation block derives it from `blocker_count`, `_b_ratio`, `_miss_crit`, and `coverage_pct`.
+- Hardcode `verdict_value` — the auto-computation block derives it from the evaluations list.
+- Manually set `blocker_count` or `minor_count` — they are auto-computed from the `evaluations` list.
 - Use a Test Case Category value outside the Controlled Categories list.
-- Mark a TC as `Automatable` when it fails 2 or more of the 6 automation candidacy conditions (Stable, Repeatable, High-value, Low-flaky, Clearly assertable, Maintainable).
-- Force `Automatable` on every TC to maximize automation coverage — automation must be selective and value-driven, not coverage-driven.
-- Automate TCs that are frequently changing, highly flaky, visual-only, or have heavy manual dependencies without flagging them as `Not Automatable`.
+- Mark a TC as `Automatable` when it fails 2 or more of the 6 automation candidacy conditions.
+- Force `Automatable` on every TC — automation must be selective and value-driven, not coverage-driven.
+- Skip the input reader step for `.xlsx` or `.csv` files — always normalize column names before reviewing.
+- Fail or prompt the user when the input file is empty — produce a zero-count report instead.
